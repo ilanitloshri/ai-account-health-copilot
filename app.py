@@ -34,6 +34,23 @@ accounts = load_accounts()
 st.title("AI Account Health Copilot")
 st.caption(f"Book of business for a Strategic CSM · fictional data as of {DATA_AS_OF:%B %d, %Y}")
 
+# ---- "How to read this" panel: what drives the cost of the AI features ----
+with st.expander("How to read this: what the AI costs"):
+    st.markdown(
+        "1. A token is a small piece of text, about ¾ of a word: **input tokens** are everything we send "
+        "to Claude (our instructions plus one account's data), and **output tokens** are everything Claude "
+        "writes back (the summary and next steps).\n"
+        "2. Output tokens cost about 5x as much as input tokens, so long answers add more to the bill "
+        "than long prompts.\n"
+        "3. Each model has its own price per token: more capable models like Opus cost more, while faster, "
+        "lighter models like Haiku cost much less.\n"
+        "4. The gaps aren't even: Opus costs about 2x Sonnet, but Sonnet costs about 20x Haiku, so matching "
+        "the model to the task is one of the biggest ways to control cost.\n"
+        "5. Caching saves the part of the prompt that stays the same across requests (our instructions for "
+        "all 70 accounts): the first request costs about 1.25x to store it, then each later account re-reads "
+        "it at about 10% of the normal price, and only that account's own data is paid in full."
+    )
+
 # ---- Filters (left sidebar) ----
 st.sidebar.header("Filters")
 segments = st.sidebar.multiselect(
