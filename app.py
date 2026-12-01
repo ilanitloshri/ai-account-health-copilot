@@ -79,7 +79,7 @@ st.subheader("Accounts")
 st.dataframe(
     shown.sort_values("days_to_renewal"),
     hide_index=True,
-    use_container_width=True,
+    width="stretch",  # fill the page width
     column_order=[
         "account_name", "segment", "contract_type", "arr_usd", "days_to_renewal",
         "seat_use_pct", "usage_vs_commit_pct", "usage_trend_90d_pct",
