@@ -179,6 +179,150 @@ table["seats_active"] = table["seats_active"].astype("Int64")
 table["usage_vs_commit_pct"] = table["usage_vs_commit_pct"].astype("Int64")
 table["usage_trend_90d_pct"] = table["usage_trend_90d_pct"].astype("Int64")
 
+# ---------------------------------------------------------------------------
+# Planted patterns, extra account columns, and 12 months of usage history.
+# This part has its own randomness, so the columns above never change.
+# ---------------------------------------------------------------------------
+pattern_random = random.Random(2026)
+
+MONTHS = [str(m) for m in pd.period_range(end="2026-11", periods=12, freq="M")]  # Dec 2025 to Nov 2026
+
+# Rough price per million tokens for each model tier, with input and output blended together
+TIER_PRICE_PER_MILLION = {"small": 0.20, "medium": 4.00, "large": 8.00}
+
+
+def pick(candidates, column, how_many, largest, taken):
+    """Pick the accounts with the largest (or smallest) value in a column, skipping ones already picked."""
+    free = candidates[~candidates["account_id"].isin(taken)]
+    chosen = list(free.sort_values(column, ascending=not largest)["account_id"].head(how_many))
+    taken.update(chosen)
+    return chosen
+
+
+# Choose the planted accounts from signals they already show, so each story holds together
+taken = set()
+usage_accounts = table[table["contract_type"] != "Seat"]
+seat_accounts = table[table["seats_purchased"].notna()].copy()
+seat_accounts["seat_use_rate"] = seat_accounts["seats_active"] / seat_accounts["seats_purchased"]
+large_seat_accounts = seat_accounts[seat_accounts["seats_purchased"] >= 150]
+
+PATTERNS = {}
+for account_id in pick(usage_accounts, "usage_trend_90d_pct", 8, largest=False, taken=taken):
+    PATTERNS[account_id] = "Declining"
+for account_id in pick(usage_accounts, "usage_trend_90d_pct", 8, largest=True, taken=taken):
+    PATTERNS[account_id] = "Fast-growing"
+for account_id in pick(usage_accounts, "usage_vs_commit_pct", 6, largest=True, taken=taken):
+    PATTERNS[account_id] = "Overage every month"
+for account_id in pick(large_seat_accounts, "seat_use_rate", 6, largest=False, taken=taken):
+    PATTERNS[account_id] = "Stalled adoption"
+
+
+def champion_and_use_cases(account, pattern):
+    """Day-to-day champion engagement (High/Medium/Low) and number of live use cases."""
+    if pattern == "Fast-growing":
+        return "High", pattern_random.randint(4, 8)
+    if pattern == "Overage every month":
+        return pattern_random.choice(["High", "Medium"]), pattern_random.randint(3, 6)
+    if pattern == "Declining":
+        return pattern_random.choices(["Low", "Medium"], weights=[70, 30])[0], pattern_random.randint(1, 3)
+    if pattern == "Stalled adoption":
+        return "Low", pattern_random.randint(1, 2)
+    # Everyone else: follow how happy they were in the last survey
+    score = account["last_survey_score"]
+    champion = "High" if score >= 8 else "Medium" if score >= 6 else "Low"
+    return champion, pattern_random.randint(2, 5)
+
+
+def monthly_growth_rates(account, pattern):
+    """How much token use changes going into each month (index 1 to 11)."""
+    trend = account["usage_trend_90d_pct"]
+    if pd.isna(trend):  # seat-only contracts have no usage trend: keep them roughly flat
+        g = pattern_random.uniform(-0.01, 0.02)
+    else:  # monthly rate that matches the 90-day trend already in the data
+        g = (1 + trend / 100) ** (1 / 3) - 1
+    if pattern == "Stalled adoption":
+        g = pattern_random.uniform(-0.01, 0.01)
+
+    rates = [0.0] * 12
+    for i in range(1, 12):
+        if pattern == "Fast-growing":
+            rates[i] = g                                    # growing all year
+        else:
+            rates[i] = g if i >= 9 else g / 3               # gentle drift, then the recent trend
+    return rates
+
+
+def monthly_usage(account, pattern):
+    """12 rows of usage for one account: tokens by tier, cache hits, errors and overage."""
+    # Part of the contract paid as committed token spend: Usage = all of it, Mixed = half, Seat = none
+    usage_share = {"Usage": 1.0, "Mixed": 0.5, "Seat": 0.0}[account["contract_type"]]
+    monthly_commit = account["arr_usd"] * usage_share / 12
+
+    # Token spend in the latest month
+    if usage_share > 0:
+        latest_spend = monthly_commit * account["usage_vs_commit_pct"] / 100
+    else:  # seat contracts: token use scales with active seats
+        latest_spend = account["seats_active"] * pattern_random.uniform(3, 12)
+
+    # Work backwards from the latest month to build the year
+    rates = monthly_growth_rates(account, pattern)
+    spend = [0.0] * 12
+    spend[11] = latest_spend
+    for i in range(11, 0, -1):
+        spend[i - 1] = spend[i] / (1 + rates[i])
+    if pattern == "Declining":
+        # Start just under the commitment, stay flat for half a year, then fall steadily to today's level
+        start = monthly_commit * pattern_random.uniform(0.85, 0.95)
+        step = (latest_spend / start) ** (1 / 5)
+        spend = [start if i <= 6 else start * step ** (i - 6) for i in range(12)]
+    spend = [s * pattern_random.uniform(0.96, 1.04) for s in spend]  # a little month-to-month noise
+    if pattern == "Overage every month":
+        spend = [max(s, monthly_commit * pattern_random.uniform(1.06, 1.18)) for s in spend]
+
+    # Which model tiers the account uses (share of tokens). Startups lean on the small, cheap tier.
+    if account["segment"] == "AI Startup":
+        shares = [pattern_random.uniform(0.4, 0.6), pattern_random.uniform(0.25, 0.4), pattern_random.uniform(0.1, 0.2)]
+    else:
+        shares = [pattern_random.uniform(0.2, 0.35), pattern_random.uniform(0.4, 0.55), pattern_random.uniform(0.15, 0.25)]
+    shares = [s / sum(shares) for s in shares]
+    price_per_million = sum(share * price for share, price in zip(shares, TIER_PRICE_PER_MILLION.values()))
+
+    cache_base = pattern_random.uniform(25, 65) + (10 if pattern == "Fast-growing" else 0)
+    error_base = pattern_random.uniform(0.2, 0.8) + 0.3 * account["sev1_tickets_90d"]
+
+    rows = []
+    for i, month in enumerate(MONTHS):
+        total_tokens_m = spend[i] / price_per_million  # millions of tokens
+        error_rate = error_base + (pattern_random.uniform(0.5, 1.5) if pattern == "Declining" and i >= 8 else 0)
+        rows.append({
+            "account_id": account["account_id"],
+            "month": month,
+            "tokens_small_m": round(total_tokens_m * shares[0], 1),
+            "tokens_medium_m": round(total_tokens_m * shares[1], 1),
+            "tokens_large_m": round(total_tokens_m * shares[2], 1),
+            "cache_hit_rate_pct": round(min(95, max(0, cache_base + pattern_random.uniform(-4, 4)))),
+            "api_error_rate_pct": round(error_rate * pattern_random.uniform(0.85, 1.15), 2),
+            "overage_usd": round(max(0, spend[i] - monthly_commit)) if usage_share > 0 else 0,
+        })
+    return rows
+
+
+# Add the new account columns and build the monthly table
+champions, use_cases, monthly_rows = [], [], []
+for _, account in table.iterrows():
+    pattern = PATTERNS.get(account["account_id"], "")
+    champion, live_use_cases = champion_and_use_cases(account, pattern)
+    champions.append(champion)
+    use_cases.append(live_use_cases)
+    monthly_rows.extend(monthly_usage(account, pattern))
+
+table["champion_engagement"] = champions
+table["live_use_cases"] = use_cases
+table["planted_pattern"] = [PATTERNS.get(a, "") for a in table["account_id"]]  # answer key for checking
+monthly = pd.DataFrame(monthly_rows)
+
 os.makedirs("data", exist_ok=True)
 table.to_csv("data/accounts.csv", index=False)
+monthly.to_csv("data/monthly_usage.csv", index=False)
 print(f"Saved {len(table)} fictional accounts to data/accounts.csv (data as of {DATA_AS_OF})")
+print(f"Saved {len(monthly)} monthly rows to data/monthly_usage.csv ({MONTHS[0]} to {MONTHS[-1]})")
