@@ -1,6 +1,6 @@
 # app.py
 # The AI Account Health Copilot web app.
-# Step 1: show the book of business, with filters and headline numbers.
+# Three tabs: book overview, sortable account table, and an account page with usage charts.
 # Run it with:  .venv/bin/streamlit run app.py
 
 from datetime import date
@@ -77,75 +77,126 @@ shown = accounts[
     & accounts["planted_pattern"].isin(patterns)
 ]
 
-# ---- Headline numbers ----
-renewing_soon = shown[shown["days_to_renewal"] <= 90]
-col1, col2, col3, col4, col5 = st.columns(5)
-col1.metric("Accounts", len(shown))
-col2.metric("Total ARR", f"${shown['arr_usd'].sum() / 1_000_000:.1f}M")
-col3.metric("Renewals ≤ 90d", len(renewing_soon))
-col4.metric("ARR renewing ≤ 90d", f"${renewing_soon['arr_usd'].sum() / 1_000_000:.1f}M")
-col5.metric("Sponsor not engaged", int((shown["sponsor_status"] != "Engaged").sum()))
+# The dashboard has three tabs
+overview_tab, table_tab, account_tab = st.tabs(["Book overview", "Accounts", "Account page"])
 
-# ---- Account table ----
-st.subheader("Accounts")
-st.dataframe(
-    shown.sort_values("days_to_renewal"),
-    hide_index=True,
-    width="stretch",  # fill the page width
-    column_order=[
-        "account_name", "segment", "contract_type", "arr_usd", "days_to_renewal",
-        "seat_use_pct", "usage_vs_commit_pct", "usage_trend_90d_pct",
-        "open_tickets", "sev1_tickets_90d", "sponsor_status", "days_since_sponsor_call",
-        "champion_engagement", "live_use_cases", "last_survey_score", "planted_pattern", "csm_note",
-    ],
-    column_config={
-        "account_name": "Account",
-        "segment": "Segment",
-        "contract_type": "Contract",
-        "arr_usd": st.column_config.NumberColumn("ARR", format="dollar"),
-        "days_to_renewal": st.column_config.NumberColumn("Days to renewal"),
-        "seat_use_pct": st.column_config.NumberColumn("Seats used", format="%d%%"),
-        "usage_vs_commit_pct": st.column_config.NumberColumn("Usage vs commit", format="%d%%"),
-        "usage_trend_90d_pct": st.column_config.NumberColumn("Usage trend (90d)", format="%+d%%"),
-        "open_tickets": "Open tickets",
-        "sev1_tickets_90d": "Sev-1 (90d)",
-        "sponsor_status": "Sponsor",
-        "days_since_sponsor_call": st.column_config.NumberColumn("Days since sponsor call"),
-        "champion_engagement": "Champion",
-        "live_use_cases": st.column_config.NumberColumn("Live use cases"),
-        "last_survey_score": st.column_config.NumberColumn("Survey (0-10)"),
-        "planted_pattern": "Planted pattern",
-        "csm_note": st.column_config.TextColumn("CSM note", width="large"),
-    },
-)
-st.caption("Blank seat or usage cells mean that measure isn't part of the account's contract.")
+# ---- Tab 1: Book overview ----
+with overview_tab:
+    renewing_soon = shown[shown["days_to_renewal"] <= 90]
+    col1, col2, col3, col4, col5 = st.columns(5)
+    col1.metric("Accounts", len(shown))
+    col2.metric("Total ARR", f"${shown['arr_usd'].sum() / 1_000_000:.1f}M")
+    col3.metric("Renewals ≤ 90d", len(renewing_soon))
+    col4.metric("ARR renewing ≤ 90d", f"${renewing_soon['arr_usd'].sum() / 1_000_000:.1f}M")
+    col5.metric("Sponsor not engaged", int((shown["sponsor_status"] != "Engaged").sum()))
 
-# ---- Account detail: 12 months of usage for one account ----
-st.subheader("Account detail")
-if shown.empty:
-    st.info("No accounts match the filters.")
-else:
-    picked_name = st.selectbox("Pick an account", sorted(shown["account_name"]))
-    account = shown[shown["account_name"] == picked_name].iloc[0]
-    st.caption(
-        f"{account['segment']} · {account['contract_type']} contract · "
-        f"Champion: {account['champion_engagement']} · Live use cases: {account['live_use_cases']} · "
-        f"Planted pattern: {account['planted_pattern']}")
-
-    history = monthly[monthly["account_id"] == account["account_id"]].set_index("month")
-
+    # Accounts and ARR by segment
+    by_segment = shown.groupby("segment").agg(accounts=("account_id", "count"), arr_usd=("arr_usd", "sum"))
+    by_segment["arr_millions"] = (by_segment["arr_usd"] / 1_000_000).round(1)
     left, right = st.columns(2)
     with left:
-        st.markdown("**Tokens per month by model tier (millions)**")
-        st.line_chart(history[["tokens_small_m", "tokens_medium_m", "tokens_large_m"]].rename(
-            columns={"tokens_small_m": "Small", "tokens_medium_m": "Medium", "tokens_large_m": "Large"}))
-        st.markdown("**Cache hit rate (%)**")
-        st.line_chart(history["cache_hit_rate_pct"])
+        st.markdown("**Accounts by segment**")
+        st.bar_chart(by_segment["accounts"], horizontal=True)
     with right:
-        st.markdown("**Overage charged per month ($)**")
-        if history["overage_usd"].sum() > 0:
-            st.bar_chart(history["overage_usd"])
-        else:
-            st.info("No overage in the last 12 months.")
-        st.markdown("**API error rate (%)**")
-        st.line_chart(history["api_error_rate_pct"])
+        st.markdown("**ARR by segment ($M)**")
+        st.bar_chart(by_segment["arr_millions"], horizontal=True)
+
+    # Who renews in the next 90 days, soonest first
+    st.markdown("**Renewals in the next 90 days**")
+    if renewing_soon.empty:
+        st.info("No renewals in the next 90 days for these filters.")
+    else:
+        st.dataframe(
+            renewing_soon.sort_values("days_to_renewal"),
+            hide_index=True,
+            width="stretch",
+            column_order=["account_name", "segment", "contract_type", "arr_usd", "renewal_date",
+                          "days_to_renewal", "sponsor_status", "champion_engagement", "csm_note"],
+            column_config={
+                "account_name": "Account",
+                "segment": "Segment",
+                "contract_type": "Contract",
+                "arr_usd": st.column_config.NumberColumn("ARR", format="dollar"),
+                "renewal_date": st.column_config.DateColumn("Renewal date", format="MMM D, YYYY"),
+                "days_to_renewal": st.column_config.NumberColumn("Days to renewal"),
+                "sponsor_status": "Sponsor",
+                "champion_engagement": "Champion",
+                "csm_note": st.column_config.TextColumn("CSM note", width="large"),
+            },
+        )
+
+# ---- Tab 2: Sortable account table ----
+with table_tab:
+    st.caption("Click any column header to sort. Blank seat or usage cells mean that measure "
+               "isn't part of the account's contract.")
+    st.dataframe(
+        shown.sort_values("days_to_renewal"),
+        hide_index=True,
+        width="stretch",  # fill the page width
+        height=600,
+        column_order=[
+            "account_name", "segment", "contract_type", "arr_usd", "days_to_renewal",
+            "seat_use_pct", "usage_vs_commit_pct", "usage_trend_90d_pct",
+            "open_tickets", "sev1_tickets_90d", "sponsor_status", "days_since_sponsor_call",
+            "champion_engagement", "live_use_cases", "last_survey_score", "planted_pattern", "csm_note",
+        ],
+        column_config={
+            "account_name": "Account",
+            "segment": "Segment",
+            "contract_type": "Contract",
+            "arr_usd": st.column_config.NumberColumn("ARR", format="dollar"),
+            "days_to_renewal": st.column_config.NumberColumn("Days to renewal"),
+            "seat_use_pct": st.column_config.NumberColumn("Seats used", format="%d%%"),
+            "usage_vs_commit_pct": st.column_config.NumberColumn("Usage vs commit", format="%d%%"),
+            "usage_trend_90d_pct": st.column_config.NumberColumn("Usage trend (90d)", format="%+d%%"),
+            "open_tickets": "Open tickets",
+            "sev1_tickets_90d": "Sev-1 (90d)",
+            "sponsor_status": "Sponsor",
+            "days_since_sponsor_call": st.column_config.NumberColumn("Days since sponsor call"),
+            "champion_engagement": "Champion",
+            "live_use_cases": st.column_config.NumberColumn("Live use cases"),
+            "last_survey_score": st.column_config.NumberColumn("Survey (0-10)"),
+            "planted_pattern": "Planted pattern",
+            "csm_note": st.column_config.TextColumn("CSM note", width="large"),
+        },
+    )
+
+# ---- Tab 3: Account page with usage over time ----
+with account_tab:
+    if shown.empty:
+        st.info("No accounts match the filters.")
+    else:
+        picked_name = st.selectbox("Pick an account", sorted(shown["account_name"]))
+        account = shown[shown["account_name"] == picked_name].iloc[0]
+
+        st.subheader(account["account_name"])
+        st.caption(f"{account['segment']} · {account['contract_type']} contract · "
+                   f"Sponsor: {account['exec_sponsor']} ({account['exec_sponsor_title']}) · "
+                   f"Planted pattern: {account['planted_pattern']}")
+
+        # Key facts about the account
+        col1, col2, col3, col4, col5 = st.columns(5)
+        col1.metric("ARR", f"${account['arr_usd']:,.0f}")
+        col2.metric("Renews in", f"{account['days_to_renewal']} days")
+        col3.metric("Seats used", "n/a" if pd.isna(account["seat_use_pct"]) else f"{account['seat_use_pct']:.0f}%")
+        col4.metric("Champion", account["champion_engagement"])
+        col5.metric("Live use cases", account["live_use_cases"])
+        st.info(f"CSM note: {account['csm_note']}")
+
+        # 12 months of usage
+        history = monthly[monthly["account_id"] == account["account_id"]].set_index("month")
+        left, right = st.columns(2)
+        with left:
+            st.markdown("**Tokens per month by model tier (millions)**")
+            st.line_chart(history[["tokens_small_m", "tokens_medium_m", "tokens_large_m"]].rename(
+                columns={"tokens_small_m": "Small", "tokens_medium_m": "Medium", "tokens_large_m": "Large"}))
+            st.markdown("**Cache hit rate (%)**")
+            st.line_chart(history["cache_hit_rate_pct"])
+        with right:
+            st.markdown("**Overage charged per month ($)**")
+            if history["overage_usd"].sum() > 0:
+                st.bar_chart(history["overage_usd"])
+            else:
+                st.info("No overage in the last 12 months.")
+            st.markdown("**API error rate (%)**")
+            st.line_chart(history["api_error_rate_pct"])
