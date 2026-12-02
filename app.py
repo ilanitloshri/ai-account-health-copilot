@@ -3,15 +3,28 @@
 # Three tabs: book overview, sortable account table, and an account page with usage charts.
 # Run it with:  .venv/bin/streamlit run app.py
 
+import os
 from datetime import date
 
 import pandas as pd
 import streamlit as st
+from dotenv import load_dotenv
 
 # The date the made-up data is "as of" (matches generate_data.py)
 DATA_AS_OF = date(2026, 11, 24)
 
 st.set_page_config(page_title="AI Account Health Copilot", layout="wide")
+
+
+def get_api_key(name):
+    """Find an API key: Streamlit secrets first (when online), then the .env file (on this Mac)."""
+    try:
+        if name in st.secrets:
+            return st.secrets[name]
+    except FileNotFoundError:  # no secrets file on this computer, which is normal locally
+        pass
+    load_dotenv()
+    return os.getenv(name)
 
 
 @st.cache_data  # read the file once, not on every click
@@ -76,6 +89,16 @@ shown = accounts[
     & (accounts["days_to_renewal"] <= renewal_window)
     & accounts["planted_pattern"].isin(patterns)
 ]
+
+# ---- Key check (left sidebar): shows whether the API keys were found, never the keys themselves ----
+st.sidebar.divider()
+st.sidebar.header("Connections")
+for key_name, service in [("ANTHROPIC_API_KEY", "Claude"), ("EXA_API_KEY", "Exa news search")]:
+    if get_api_key(key_name):
+        st.sidebar.success(f"{service} key found")
+    else:
+        st.sidebar.warning(f"{service} key missing. Add {key_name} to Streamlit secrets "
+                           "(online) or the .env file (on your Mac).")
 
 # The dashboard has three tabs
 overview_tab, table_tab, account_tab = st.tabs(["Book overview", "Accounts", "Account page"])
