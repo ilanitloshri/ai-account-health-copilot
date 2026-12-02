@@ -27,6 +27,16 @@ def get_api_key(name):
     return os.getenv(name)
 
 
+def secrets_format_problem():
+    """If the Streamlit secrets box exists but has a formatting mistake, describe it. Otherwise None."""
+    try:
+        "any name" in st.secrets  # forces Streamlit to read the secrets box
+    except FileNotFoundError as error:
+        if "pars" in str(error).lower():  # "Error parsing secrets file ...": it exists but can't be read
+            return str(error).split(": ", 1)[-1]  # only the part that says which line and column
+    return None
+
+
 @st.cache_data  # read the file once, not on every click
 def load_accounts():
     """Read the account file and add a few helpful calculated columns."""
@@ -93,6 +103,12 @@ shown = accounts[
 # ---- Key check (left sidebar): shows whether the API keys were found, never the keys themselves ----
 st.sidebar.divider()
 st.sidebar.header("Connections")
+format_problem = secrets_format_problem()
+if format_problem:
+    st.sidebar.error(
+        "The Streamlit Secrets box has a formatting mistake, so no keys could be read. "
+        f"Details: {format_problem}. Each line must look like  NAME = \"value\"  "
+        "with straight quotes (\" not “ ”).")
 for key_name, service in [("ANTHROPIC_API_KEY", "Claude"), ("EXA_API_KEY", "Exa news search")]:
     if get_api_key(key_name):
         st.sidebar.success(f"{service} key found")
