@@ -43,7 +43,6 @@ This tool puts those signals side by side so I can decide, each week, **where to
 | **"Planted patterns"** | **Mock, on purpose.** A handful of accounts were built to tell a clear story (*Declining*, *Fast-growing*, *Overage every month*, *Stalled adoption*). They act as an answer key: a good health score or AI summary should find them. |
 | **The dashboard itself** (filters, metrics, charts) | **Real.** Working code that would run the same way on real CRM and usage data. |
 | **Claude (Anthropic API) connection** | **Real, set up and tested** (`test_claude.py`). Not yet writing summaries inside the app; see *What's coming next*. |
-| **Exa news search connection** | **Real key handling in place.** Not yet pulling news into the app. Because the accounts are fictional, news will only ever be shown for real public companies and kept clearly separate from the mock data. |
 
 ## What's coming next
 
@@ -64,14 +63,13 @@ python3.14 -m venv .venv
 .venv/bin/streamlit run app.py
 ```
 
-The dashboard works without any API keys. To use the Claude and Exa features, create a `.env` file in the project folder:
+The dashboard works without any API keys. To use the Claude features, create a `.env` file in the project folder:
 
 ```
 ANTHROPIC_API_KEY=your-key-here
-EXA_API_KEY=your-key-here
 ```
 
-When deployed on Streamlit Cloud, put the same two lines (as `NAME = "value"`) in the app's **Secrets** settings instead. Keys are never stored in the code. Add `?debug=1` to the app's address to check whether the keys were found.
+When deployed on Streamlit Cloud, put the same line (as `NAME = "value"`) in the app's **Secrets** settings instead. Keys are never stored in the code. Add `?debug=1` to the app's address to check whether the key was found.
 
 To regenerate the mock data:
 
@@ -81,4 +79,4 @@ To regenerate the mock data:
 
 ## Built with
 
-Python · pandas · Streamlit · Anthropic API (Claude) · Exa API
+Python · pandas · Streamlit · Anthropic API (Claude)
