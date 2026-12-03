@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 # The date the made-up data is "as of" (matches generate_data.py)
 DATA_AS_OF = date(2026, 11, 24)
 
-st.set_page_config(page_title="AI Account Health Copilot", layout="wide")
+st.set_page_config(page_title="Account Health Copilot", layout="wide")
 
 
 def get_api_key(name):
@@ -62,7 +62,7 @@ accounts = load_accounts()
 monthly = load_monthly_usage()
 
 # ---- Header ----
-st.title("AI Account Health Copilot")
+st.title("Account Health Copilot")
 st.caption(f"Book of business for a Strategic CSM · fictional data as of {DATA_AS_OF:%B %d, %Y}")
 
 # ---- "How to read this" panel: what drives the cost of the AI features ----
