@@ -50,8 +50,7 @@ This tool puts those signals side by side so I can decide, each week, **where to
 1. **Health score.** One clear score per account (healthy, watch, at risk) built from the signals above, with the reasons behind it shown, so it's easy to trust or challenge.
 2. **AI account summaries (Claude).** For each account, a short written summary: what's going on, why it's at risk (or ready to grow), and two or three suggested next steps. Checked against the planted patterns to see whether Claude spots them.
 3. **Cost-aware AI use.** Choosing the right model for each job and using prompt caching, so summarising 70 accounts stays cheap. The app's "How to read this" panel already explains how this pricing works.
-4. **Market news (Exa).** Recent public news for relevant real companies (for example, a bank's AI announcements), kept in its own clearly labelled section.
-5. **Weekly priorities view.** "If you only have time for five accounts this week, here they are, and here's why."
+4. **Weekly priorities view.** "If you only have time for five accounts this week, here they are, and here's why."
 
 ---
 
