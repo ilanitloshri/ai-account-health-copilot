@@ -101,20 +101,22 @@ shown = accounts[
 ]
 
 # ---- Key check (left sidebar): shows whether the API keys were found, never the keys themselves ----
-st.sidebar.divider()
-st.sidebar.header("Connections")
-format_problem = secrets_format_problem()
-if format_problem:
-    st.sidebar.error(
-        "The Streamlit Secrets box has a formatting mistake, so no keys could be read. "
-        f"Details: {format_problem}. Each line must look like  NAME = \"value\"  "
-        "with straight quotes (\" not “ ”).")
-for key_name, service in [("ANTHROPIC_API_KEY", "Claude"), ("EXA_API_KEY", "Exa news search")]:
-    if get_api_key(key_name):
-        st.sidebar.success(f"{service} key found")
-    else:
-        st.sidebar.warning(f"{service} key missing. Add {key_name} to Streamlit secrets "
-                           "(online) or the .env file (on your Mac).")
+# Hidden from visitors. To see it, add ?debug=1 to the end of the app's address.
+if st.query_params.get("debug") == "1":
+    st.sidebar.divider()
+    st.sidebar.header("Connections")
+    format_problem = secrets_format_problem()
+    if format_problem:
+        st.sidebar.error(
+            "The Streamlit Secrets box has a formatting mistake, so no keys could be read. "
+            f"Details: {format_problem}. Each line must look like  NAME = \"value\"  "
+            "with straight quotes (\" not “ ”).")
+    for key_name, service in [("ANTHROPIC_API_KEY", "Claude"), ("EXA_API_KEY", "Exa news search")]:
+        if get_api_key(key_name):
+            st.sidebar.success(f"{service} key found")
+        else:
+            st.sidebar.warning(f"{service} key missing. Add {key_name} to Streamlit secrets "
+                               "(online) or the .env file (on your Mac).")
 
 # The dashboard has three tabs
 overview_tab, table_tab, account_tab = st.tabs(["Book overview", "Accounts", "Account page"])
